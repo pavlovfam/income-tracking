@@ -179,6 +179,9 @@ function conv(a,cur,rates){
   settings.cur.forEach(function(x){var c=x.code;if(c==='USD')return;var r=num(rates[c]);out[c]=r?usd*r:NaN});
   out[cur]=a;return out;
 }
+function sameDate(rec){var d=rec&&rec.date,o=[];if(!d||!Y)return o;Y.rent.forEach(function(m){if(m!==rec&&m.date===d)o.push(m)});Y.inc.forEach(function(x){if(x!==rec&&x.date===d)o.push(x)});return o}
+function rateSrc(rec,k){var s=sameDate(rec);for(var i=0;i<s.length;i++){var r=s[i].rates;if(r&&has(r[k]))return r[k]}return ''}
+function effRates(rec){var r=rec.rates||{},o={},ks={};Object.keys(r).forEach(function(k){ks[k]=1});sameDate(rec).forEach(function(m){Object.keys(m.rates||{}).forEach(function(k){ks[k]=1})});Object.keys(ks).forEach(function(k){o[k]=has(r[k])?r[k]:rateSrc(rec,k)});return o}
 function mig(o){if(!o.rates){o.rates={};if(has(o.usdRub))o.rates.RUB=o.usdRub;if(has(o.usdKzt))o.rates.KZT=o.usdKzt}return o}
 function blankYear(){var r=[],u=[];for(var i=0;i<12;i++){r.push({cur:'RUB',taxPct:'4',rates:{}});u.push({})}return{rent:r,util:u,inc:[],tithe:{main:'',pays:[]}}}
 function commaNums(o){
@@ -249,7 +252,7 @@ function rentCalc(i){
   var tax=a*num(m.taxPct)/100,water=u.water;
   var exp=tax+num(m.jkh)+num(m.maint)+num(m.other)-water,net=a-exp;
   return{a:a,tax:tax,water:water,elec:u.el,exp:exp,net:net,
-    expC:conv(exp,m.cur,m.rates),netC:conv(net,m.cur,m.rates)};
+    expC:conv(exp,m.cur,effRates(m)),netC:conv(net,m.cur,effRates(m))};
 }
 /* Статусы оплаты квартирантом (общие для аренды и коммуналки) */
 function pend(i){
@@ -281,8 +284,8 @@ function f(p,label,type,ph){
 function o(key,label,cls){return '<div'+(cls?' class="'+cls+'"':'')+'><small>'+label+'</small><output data-c="'+key+'"></output></div>'}
 function nowOpen(i){return year===new Date().getFullYear()&&i===new Date().getMonth()?' open':''}
 function rateFields(base,kind,i){
-  var L=act(),h=L.filter(function(c){return c!=='USD'}).map(function(c){return f(base+'rates.'+c,'Курс: '+sym(c)+' за 1 $','num')}).join('');
-  if(L.indexOf('RUB')>=0&&L.indexOf('KZT')>=0)h+=f(base+'rates.KZT_RUB','Курс: '+sym('KZT')+' за 1 '+sym('RUB'),'num')+'<div class="ratewarn" data-c="x:'+kind+':'+i+'"></div>';
+  var L=act(),h=L.filter(function(c){return c!=='USD'}).map(function(c){return f(base+'rates.'+c,'Курс: '+sym(c)+' за 1 $','num','k:'+kind+':'+i+':'+c)}).join('');
+  if(L.indexOf('RUB')>=0&&L.indexOf('KZT')>=0)h+=f(base+'rates.KZT_RUB','Курс: '+sym('KZT')+' за 1 '+sym('RUB'),'num','k:'+kind+':'+i+':KZT_RUB')+'<div class="ratewarn" data-c="x:'+kind+':'+i+'"></div>';
   return h}
 
 function viewStatus(i){
@@ -378,7 +381,7 @@ function calcTotals(extra){
   function add(k,conv0){L.forEach(function(c){var good=isFinite(conv0[c]);[k,'all'].forEach(function(z){T[z][c]=(T[z][c]||0)+fin(conv0[c]);if(good)OK[z][c]=1;else MS[z][c]=1})})}
   Y.rent.forEach(function(m,i){var c=rentCalc(i);if(!c.a)return;add('rent',c.netC);raw[m.cur]=(raw[m.cur]||0)+c.net;
     rows+='<tr><td>'+MON[i]+'</td>'+L.map(function(k){return '<td'+(k===m.cur?' class="src"':'')+'>'+fmt(c.netC[k],k)+'</td>'}).join('')+'</tr>'});
-  Y.inc.forEach(function(x){if(!T[x.kind])return;add(x.kind,conv(x.amount,x.cur,x.rates));if(num(x.amount))raw[x.cur]=(raw[x.cur]||0)+num(x.amount)});
+  Y.inc.forEach(function(x){if(!T[x.kind])return;add(x.kind,conv(x.amount,x.cur,effRates(x)));if(num(x.amount))raw[x.cur]=(raw[x.cur]||0)+num(x.amount)});
   return{L:L,cats:cats,T:T,OK:OK,MS:MS,raw:raw,rows:rows};
 }
 function viewSum(){
@@ -493,7 +496,7 @@ function refresh(){
       else if(n==='sum')v=c.a?'нетто '+fmt(c.net,cu):'нет данных'}
     else if(t==='s'){var q=n==='rpend'?pendRent(i):pend(i);v=!q.any?'':q.list.length?q.list.join(' · '):(q.paid?'оплачено':'');
       e.className='pend'+(q.any?(q.list.length?' warn':' ok'):'')}
-    else if(t==='x'){var rr=(k[1]==='rent'?Y.rent[+k[2]]:Y.inc[+k[2]]);rr=rr&&rr.rates||{};var q1=num(rr.RUB),q2=num(rr.KZT),q3=num(rr.KZT_RUB);
+    else if(t==='x'){var rr=(k[1]==='rent'?Y.rent[+k[2]]:Y.inc[+k[2]]);rr=rr?effRates(rr):{};var q1=num(rr.RUB),q2=num(rr.KZT),q3=num(rr.KZT_RUB);
       if(q1&&q2&&q3){var im=q2/q1;if(Math.abs(im/q3-1)>0.01)v='Курсы не сходятся: по курсам к доллару выходит '+String(Math.round(im*100)/100).replace('.',',')+' '+sym('KZT')+' за 1 '+sym('RUB')+'. Для расчёта берутся курсы к доллару.'}}
     else if(t==='p'){var c3=payCalc(i);v=fmt(n==='w'?c3.water:n==='e'?c3.el:c3.total,Y.rent[i].cur)}
     else if(t==='u'){var u=utilCalc(i),pc=payCalc(i),L={cwU:u.cold.use,cwS:u.cold.sum,hwU:u.hot.use,hwS:u.hot.sum,swU:u.sewUse,swS:u.sew,water:u.water,
@@ -514,12 +517,13 @@ function refresh(){
         if(t==='m')v=xi.name||'Без названия';
         else if(t==='d')v=[xi.date?fmtDate(xi.date):'',xi.kind==='salary'&&xi.period?'за '+perLabel(xi.period).toLowerCase():''].filter(Boolean).join(' · ');
         else if(t==='v')v=num(xi.amount)?fmt(num(xi.amount),xi.cur):'';
-        else{var cz=conv(xi.amount,xi.cur,xi.rates);v=!num(xi.amount)?'нет суммы':act().some(function(c){return !isFinite(cz[c])})?'нет курса':''}}}
-    else if(t==='n'){var x=Y.inc[i],cc=conv(x.amount,x.cur,x.rates);v=fmt(cc[n],n);setSrc(e,n===x.cur)}
+        else{var cz=conv(xi.amount,xi.cur,effRates(xi));v=!num(xi.amount)?'нет суммы':act().some(function(c){return !isFinite(cz[c])})?'нет курса':''}}}
+    else if(t==='n'){var x=Y.inc[i],cc=conv(x.amount,x.cur,effRates(x));v=fmt(cc[n],n);setSrc(e,n===x.cur)}
     e.textContent=v});
   document.querySelectorAll('[data-ph]').forEach(function(e){
     var k=e.getAttribute('data-ph').split(':'),v='';
-    if(k[0]==='a'){var ua=utilCalc(+k[1]);v=(k[2]==='w'?ua.waterA:ua.elA).toFixed(2).replace('.',',')}
+    if(k[0]==='k'){var rc=k[1]==='rent'?Y.rent[+k[2]]:Y.inc[+k[2]];v=rc&&!has((rc.rates||{})[k[3]])?String(rateSrc(rc,k[3])):''}
+    else if(k[0]==='a'){var ua=utilCalc(+k[1]);v=(k[2]==='w'?ua.waterA:ua.elA).toFixed(2).replace('.',',')}
     else{var j=+k[1],n=k[2];v=/P$/.test(n)?prevR(j,n.replace(/P$/,'')):tariff(j,n)}
     e.placeholder=v===''?'':String(v)});
 }
@@ -528,6 +532,8 @@ function onField(e){
   if(e.target.getAttribute&&e.target.getAttribute('inputmode')==='decimal'){var raw=e.target.value,cl=raw.replace(/[^0-9.,\-\s]/g,'').replace(/\./g,',');if(cl!==raw){var pos=e.target.selectionStart,d0=raw.length-cl.length;e.target.value=cl;try{e.target.setSelectionRange(Math.max(0,pos-d0),Math.max(0,pos-d0))}catch(x){}}}
   var p=e.target.getAttribute&&e.target.getAttribute('data-p');if(!p||!Y)return;
   setP(p,e.target.type==='checkbox'?e.target.checked:e.target.value);saveYear();
+  var rm=/^(rent|inc)\.(\d+)\.rates\.(\w+)$/.exec(p);
+  if(rm){var rec=(rm[1]==='rent'?Y.rent:Y.inc)[+rm[2]];if(rec&&rec.date){var rv=e.target.value;sameDate(rec).forEach(function(m){if(!m.rates)m.rates={};m.rates[rm[3]]=rv});document.querySelectorAll('input[data-p*=".rates."]').forEach(function(i){if(i!==e.target)i.value=getP(i.getAttribute('data-p'))})}}
   var sm=/^(util\.\d+\.pay)(Paid|Skip)$/.exec(p);
   if(sm){var row=e.target.closest('.strow');
     if(sm[2]==='Skip'&&e.target.checked){setP(sm[1]+'Paid',false);setP(sm[1]+'Date','');if(row){var cb=row.querySelector('.pd input[type=checkbox]'),di=row.querySelector('.pd input[type=date]');if(cb)cb.checked=false;if(di)di.value=''}}
@@ -606,8 +612,8 @@ function buildWb(years){
     var tc=titheCalc();tc.L.forEach(function(c){D.push([yn,tc.main,c,nv(tc.due[c]),c===tc.main?tc.paid:'',nv(tc.leftC[c])])});
     titheData().pays.forEach(function(q){P.push([yn,q.date||'',num(q.amount),q.cur||'',(tc.main&&q.cur!==tc.main)?n2(q.credit):'',tc.main])});
     Y.rent.forEach(function(m,i){var c=rentCalc(i),r=Y.util[i];if(!c.a&&!has(m.jkh)&&!has(m.maint)&&!has(m.other))return;
-      A.push([yn,MON[i],m.date||'',c.a,m.cur].concat(NU.map(function(k){return n2((m.rates||{})[k])}),[n2(m.taxPct),c.tax,n2(m.jkh),c.water,c.elec,n2(tariff(i,'inet')),n2(m.maint),m.maintNote||'',n2(m.other),m.otherNote||'',c.exp,c.net],L.map(function(k){return nv(c.netC[k])}),[r.payPaid?'да':(r.paySkip?'не нужно':'нет'),r.payDate||'',r.payTold?'да':'нет',r.inetMine?'да':'нет']))});
-    Y.inc.forEach(function(x){var c=conv(x.amount,x.cur,x.rates);I.push([yn,KN[x.kind]||x.kind,x.date||'',x.name||'',num(x.amount),x.cur].concat(NU.map(function(k){return n2((x.rates||{})[k])}),L.map(function(k){return nv(c[k])})))});
+      A.push([yn,MON[i],m.date||'',c.a,m.cur].concat(NU.map(function(k){return n2(effRates(m)[k])}),[n2(m.taxPct),c.tax,n2(m.jkh),c.water,c.elec,n2(tariff(i,'inet')),n2(m.maint),m.maintNote||'',n2(m.other),m.otherNote||'',c.exp,c.net],L.map(function(k){return nv(c.netC[k])}),[r.payPaid?'да':(r.paySkip?'не нужно':'нет'),r.payDate||'',r.payTold?'да':'нет',r.inetMine?'да':'нет']))});
+    Y.inc.forEach(function(x){var c=conv(x.amount,x.cur,effRates(x));I.push([yn,KN[x.kind]||x.kind,x.date||'',x.name||'',num(x.amount),x.cur].concat(NU.map(function(k){return n2(effRates(x)[k])}),L.map(function(k){return nv(c[k])})))});
     Y.util.forEach(function(r,i){var u=utilCalc(i);if(!hasData(i))return;
       U.push([yn,MON[i],n2(prevR(i,'cw')),n2(r.cwC),n2(tariff(i,'cwT')),u.cold.sum,n2(prevR(i,'hw')),n2(r.hwC),n2(tariff(i,'hwT')),u.hot.sum,u.sewUse,n2(tariff(i,'swT')),u.sew,u.water,
         n2(prevR(i,'e1')),n2(r.e1C),n2(tariff(i,'e1T')),u.t1.sum,n2(prevR(i,'e2')),n2(r.e2C),n2(tariff(i,'e2T')),u.t2.sum,n2(prevR(i,'e3')),n2(r.e3C),n2(tariff(i,'e3T')),u.t3.sum,u.el,n2(tariff(i,'inet')),payCalc(i).total])});
